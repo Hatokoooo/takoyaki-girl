@@ -17,6 +17,7 @@ function fit() {
   const app = phone && T > 50; document.body.classList.toggle('app', app);
   let x, y;
   if (phone) B = Math.max(B, 14) + 8;
+  else { const m = clamp(Math.min(W, H) * .036, 12, 40); T += m; B += m; L += m; R += m; } // 電腦：四周留空，才不會按到視窗邊邊
   if (app) { // 最上面一排（目標、暫停）放進返回鍵和右邊按鈕之間的空位
     const left = Math.max(L, 41) + 54, pill = W - 213; y = 34;
     scale = Math.min((H - y - B) / 720, (W - left - Math.max(R, 8)) / 1280);
@@ -25,6 +26,12 @@ function fit() {
   stage.style.transform = `translate(${x}px,${y}px) scale(${scale})`;
 }
 addEventListener('resize', fit); addEventListener('orientationchange', () => setTimeout(fit, 300)); addEventListener('load', fit); fit();
+/* 連點兩下：第一下換了畫面，第二下就不算，才不會按到新畫面上的按鈕 */
+let viewAt = -1e9;
+const viewed = () => { viewAt = performance.now(); }, fresh2 = () => performance.now() - viewAt < 400;
+addEventListener('click', e => { if (e.detail > 1 && fresh2()) { e.stopPropagation(); e.preventDefault(); } }, true);
+addEventListener('pointerdown', e => { if (fresh2()) e.stopPropagation(); }, true);
+addEventListener('dblclick', e => e.preventDefault());
 const pos = e => { const r = stage.getBoundingClientRect(); return [(e.clientX - r.left) / scale, (e.clientY - r.top) / scale]; };
 
 /* ---------- 資料 ---------- */
@@ -66,6 +73,8 @@ const GUESTS = {
   star: { n: '神祕帥哥', pat: 56, tip: 2.2, size: [4, 6], ok: ['妳烤的時候，在發光呢', '果然還是這個味道'], bad: ['……下次再來吧'], hi: ['老樣子，拜託了'] },
   lamb: { n: '小羊貴賓', pat: 36, tip: 2, size: [2, 4], ok: ['咩～！毛都蓬起來了！', '咩咩！這個送妳！'], bad: ['咩！！不等了！'], hi: ['咩～我肚子好餓！'] }, // 羊年 VIP：小費兩倍，還會掉金羊毛
 };
+/* 一天最多賺到目標的 1.4 倍，才不會太早買完；重玩過關的日子只拿一半（20 天都完成後照給） */
+const capOf = i => Math.round(DAYS[i].goal * 1.4 / 50) * 50, again = i => i < S.day && S.day < LAST;
 const fresh = () => ({ v: 3, money: 0, day: 0, stars: [], own: {}, gear: {}, talent: 0, buff: false, seen: {}, debut: false });
 let S = fresh(), hasSave = false, mute = false;
 const store = { get(k) { try { return localStorage.getItem(k); } catch { return null; } }, set(k, v) { try { localStorage.setItem(k, v); } catch { /* 無痕或沙盒：只存在這次遊戲 */ } } };
@@ -178,9 +187,9 @@ const heroEl = (own) => { const d = el('<div class="hero"><canvas></canvas></div
 
 /* ---------- 共用畫面 ---------- */
 let loop = null, onKey = null;
-function show(node, key = null) { loop = null; onKey = key; screen.replaceChildren(node); const b = node.querySelector?.('.bg, .street'); $('#back').style.backgroundImage = b ? b.style.backgroundImage : ''; modal.classList.remove('on'); modal.replaceChildren(); return node; }
-const popup = node => { modal.replaceChildren(el('<div class="veil"></div>'), node); modal.classList.add('on'); return node; };
-const closeModal = () => { modal.classList.remove('on'); modal.replaceChildren(); };
+function show(node, key = null) { viewed(); loop = null; onKey = key; screen.replaceChildren(node); const b = node.querySelector?.('.bg, .street'); $('#back').style.backgroundImage = b ? b.style.backgroundImage : ''; modal.classList.remove('on'); modal.replaceChildren(); return node; }
+const popup = node => { viewed(); modal.replaceChildren(el('<div class="veil"></div>'), node); modal.classList.add('on'); return node; };
+const closeModal = () => { viewed(); modal.classList.remove('on'); modal.replaceChildren(); };
 const float = (x, y, t, col) => { const f = el(`<div class="float" style="left:${x}px;top:${y}px">${t}</div>`); if (col) f.style.color = col; fx.append(f); setTimeout(() => f.remove(), 1100); };
 const sparkle = (x, y, n = 10, set = '✦♥★') => { for (let i = 0; i < n; i++) { const a = Math.random() * 6.3, r = rnd(50, 150), s = el(`<div class="spark">${pick([...set])}</div>`); s.style.cssText = `left:${x}px;top:${y}px;--x:${Math.cos(a) * r}px;--y:${Math.sin(a) * r}px;color:${pick(['#ff5e93', '#ffc94d', '#b592f5', '#fff'])}`; fx.append(s); setTimeout(() => s.remove(), 900); } };
 let last = performance.now();
@@ -202,7 +211,7 @@ function talk(lines) {
     const step = () => { if (i >= lines.length) return end(); const [who, tx, img] = lines[i++]; $('.who', w).textContent = WHO[who] || who; $('.tx', w).textContent = tx; if (img) { npc.src = A(img); npc.style.display = ''; } else if (img === null || !npc.src) npc.style.display = 'none'; h.classList.toggle('dim', who !== 'me'); npc.classList.toggle('dim', who === 'me'); if (img) { npc.classList.toggle('bust', img === 'g-judge'); npc.classList.toggle('boss', img.startsWith('g-boss')); } who === 'boss' ? baa(.09, 300) : sfx.tap(); };
     w.onclick = step; $('.skip', w).onclick = e => { e.stopPropagation(); end(); };
     onKey = c => { if (c === 'Space' || c === 'Enter') { step(); return true; } if (c === 'Escape') { end(); return true; } };
-    modal.replaceChildren(w); modal.classList.add('on'); stage.classList.add('talking'); step();
+    viewed(); modal.replaceChildren(w); modal.classList.add('on'); stage.classList.add('talking'); step();
   });
 }
 const once = async (k, lines) => { if (S.seen[k]) return; S.seen[k] = 1; save(); await talk(lines); };
@@ -233,7 +242,7 @@ function how() {
   <b>彈珠汽水</b><span>客人快生氣時點一下汽水請他喝，耐心會恢復。</span>
   <b>小羊貴賓</b><span>羊年特別來賓！等不久，但小費兩倍，做對還會送金羊毛（才藝 +1）。</span>
   <b>咩店長的鈴</b><span>最後 20 秒咩店長會搖鈴，小費全部多 20%！</span>
-  <b>20 天</b><span>夜市小攤 6 天、商店街 7 天、巨蛋前 7 天。左上角會寫現在是第幾天。</span>
+  <b>20 天</b><span>夜市小攤 6 天、商店街 7 天、巨蛋前 7 天。每天賺的錢有上限，賺滿就等明天！</span>
   <b>變漂亮</b><span>賺到的錢拿去沙龍和診所。變漂亮才能去更好的店，全部完成就能參加甄選！</span><b>節奏遊戲</b><span>只有練習和甄選用鍵盤：小羊落到圈圈時，按下面寫的 Q W E R。</span></div><button class="btn">知道了</button></div>`)); $('.btn', d).onclick = () => { sfx.tap(); closeModal(); };
 }
 function comic() {
@@ -249,7 +258,7 @@ const heroFrame = () => { const f = el(`<div class="frame"><div class="namebar">
 function hub() {
   music(true, 122); const d = Math.min(S.day, LAST - 1), sh = SHOPS[shopOf(d)], b = beauty(), lock = b < sh.need, ready = b === MAXB && S.day >= LAST;
   const n = show(el(`<div><div class="bg tone" style="background-image:url(${A(sh.bg)});filter:saturate(.8) brightness(1.08)"></div>${purse()}<div class="cards">
-   <button class="card wide" data-a="work" style="background-image:url(${A(sh.bg)})"><span>${S.day >= LAST ? '章魚燒店（自由打工）' : lock ? '下一站：' + sh.n : `去打工　第 ${d + 1} 天・${sh.n}`}<small>${S.day >= LAST ? '選一天來賺錢' : lock ? `變美要到 ${sh.need} 階才能去（現在 ${b} 階）・點這裡可以重玩之前的日子` : '今天目標 ' + yen(DAYS[d].goal)}</small></span>${S.buff ? '<span class="tag">活力滿滿！煎更快</span>' : ''}</button>
+   <button class="card wide" data-a="work" style="background-image:url(${A(sh.bg)})"><span>${S.day >= LAST ? '章魚燒店（自由打工）' : lock ? '下一站：' + sh.n : `去打工　第 ${d + 1} 天・${sh.n}`}<small>${S.day >= LAST ? '選一天來賺錢' : lock ? `變美要到 ${sh.need} 階才能去（現在 ${b} 階）・點這裡可以重玩之前的日子` : `今天目標 ${yen(DAYS[d].goal)}・最多賺 ${yen(capOf(d))}`}</small></span>${S.buff ? '<span class="tag">活力滿滿！煎更快</span>' : ''}</button>
    <button class="card" data-a="salon" style="background-image:url(${A('bg-salon')})"><span>美容沙龍<small>眉毛・頭髮・衣服</small></span></button>
    <button class="card" data-a="clinic" style="background-image:url(${A('bg-clinic')})"><span>整形診所<small>皮膚・牙齒・眼睛・鼻子</small></span></button>
    <button class="card" data-a="lesson" style="background-image:url(${A('bg-studio')})"><span>偶像練習室　${yen(400)}<small>節奏遊戲：才藝上升，隔天煎更快</small></span></button>
@@ -280,7 +289,7 @@ async function story() {
 }
 const note = t => { const d = popup(el(`<div class="panel dlg" style="width:480px"><p style="font-size:22px">${t}</p><div class="row"><button class="btn">好</button></div></div>`)); $('.btn', d).onclick = closeModal; sfx.no(); };
 function chooseDay() {
-  const d = popup(el(`<div class="panel dlg"><h2>要去哪一天打工？</h2><p>已經完成的日子可以一直重玩，錢照賺。<br>1–6 天夜市小攤・7–13 天商店街分店・14–20 天巨蛋前旗艦店</p><div class="days">${DAYS.map((x, i) => `<button class="btn ${i < S.day ? 'sub' : ''}" data-d="${i}" ${i < S.day ? '' : 'disabled'}>第 ${i + 1} 天<small>${i < S.day ? '★'.repeat(S.stars[i] || 1) : '未開放'}</small></button>`).join('')}</div><div class="row"><button class="btn sub" data-x>返回</button></div></div>`));
+  const d = popup(el(`<div class="panel dlg"><h2>要去哪一天打工？</h2><p>${S.day < LAST ? '已經完成的日子可以重玩，賺到的錢拿一半。' : '20 天都完成了！重玩可以拿到全部的錢。'}<br>1–6 天夜市小攤・7–13 天商店街分店・14–20 天巨蛋前旗艦店</p><div class="days">${DAYS.map((x, i) => `<button class="btn ${i < S.day ? 'sub' : ''}" data-d="${i}" ${i < S.day ? '' : 'disabled'}>第 ${i + 1} 天<small>${i < S.day ? '★'.repeat(S.stars[i] || 1) : '未開放'}</small></button>`).join('')}</div><div class="row"><button class="btn sub" data-x>返回</button></div></div>`));
   d.onclick = e => { const b = e.target.closest('button'); if (!b) return; if ('x' in b.dataset) return closeModal(); if (b.dataset.d) shift(+b.dataset.d); };
 }
 
@@ -304,7 +313,7 @@ function gear() {
 /* ---------- 營業 ---------- */
 let G = null; // 目前這一天（測試也會讀）
 function shift(di) {
-  const D = DAYS[di], si = shopOf(di), sh = SHOPS[si], allowed = di === 0 ? ['sauce', 'mayo'] : sh.tops;
+  const D = DAYS[di], CAP = capOf(di), si = shopOf(di), sh = SHOPS[si], allowed = di === 0 ? ['sauce', 'mayo'] : sh.tops;
   const speed = gearV('fire') * (S.buff ? .85 : 1), C1 = 3.4 * speed, C2 = 2.7 * speed, WIN = gearV('coat'), LATE = 3;
   const g = G = { di, t: D.len, earn: 0, guests: [null, null, null, null], sel: -1, cells: [], stock: [], tops: new Set(), drink: '', combo: 0, best: 0, served: 0, lost: 0, perfect: 0, balls: 0, burnt: 0, ram: 1, ramT: 0, next: .4, star: di > 0, lamb: si < 1 ? [.72] : [.78, .38], wool: 0, paused: false, over: false, C1, C2 };
   S.buff = false; save();
@@ -317,7 +326,7 @@ function shift(di) {
    <div class="tops">${Object.keys(TOPS).map(k => `<button class="top" data-t="${k}" ${allowed.includes(k) ? '' : 'disabled'}><img src="${A('f-b-' + k)}" alt="">${TOPS[k]}</button>`).join('')}</div></div></div>`));
   const Q = s => $(s, n), pan = Q('.pan'), gs = Q('.gs'), hint = Q('.hint');
   music(true, 132 + si * 6);
-  { const b = el(`<div class="daycard"><b>第 ${di + 1} 天</b><span>${sh.n}・目標 ${yen(D.goal)}</span></div>`); n.append(b); setTimeout(() => b.remove(), 2200); }
+  { const b = el(`<div class="daycard"><b>第 ${di + 1} 天</b><span>${sh.n}・目標 ${yen(D.goal)}・最多 ${yen(CAP)}</span></div>`); n.append(b); setTimeout(() => b.remove(), 2200); }
 
   /* 全身圖：一條五格（站、走、走、開心、生氣） */
   const body = (type, h) => { const i = IMG['p-' + type], w = h * i.naturalWidth / 5 / i.naturalHeight; return `<div class="g" style="width:${w.toFixed(1)}px;height:${h}px;margin-left:${(-w / 2).toFixed(1)}px;background-image:url(${A('p-' + type)})"></div>`; };
@@ -399,7 +408,8 @@ function shift(di) {
     let pay = (sh.ball * o.size + 20 * (di / 7.2 + 1) * o.tops.length + (o.drink && g.drink === o.drink ? sh.drink : 0)) * (.65 + .4 * q) * Math.max(.3, 1 - .28 * miss) * (1 + beauty() * .0135);
     if (miss) g.combo = 0; else { g.combo++; g.best = Math.max(g.best, g.combo); }
     const tip = miss ? 0 : sh.ball * o.size * .5 * P * GUESTS[o.type].tip * (1 + Math.min(.5, (g.combo - 1) * .08)) * (g.t < 20 ? 1.2 : 1); pay = Math.round((pay + tip) / 10) * 10;
-    g.earn += pay; g.served++; const x = o.e.offsetLeft + 140; float(x, 190, '+' + yen(pay)); sfx.coin();
+    const got = Math.min(pay, CAP - g.earn); g.earn += got; g.served++; const x = o.e.offsetLeft + 140; float(x, 190, got ? '+' + yen(got) : '今天賺滿了！'); sfx.coin();
+    if (g.earn >= CAP && !g.full) { g.full = true; float(640, 260, '今天賺滿了！', '#ff9d00'); sparkle(640, 200, 20); }
     if (miss) { say(o, '咦？跟我點的不一樣……'); o.hold = .8; leave(o, miss > 1 ? 2 : 0); } else { say(o, pick(GUESTS[o.type].ok)); o.jump = 1.05; o.hold = 1.1; leave(o, 1); sparkle(x, 220, o.type === 'star' ? 20 : 9); if (o.type === 'lamb') { g.wool++; baa(); const w = el(`<img class="wool" src="${A('f-wool')}" style="left:${x}px" alt="">`); fx.append(w); setTimeout(() => w.remove(), 1500); setTimeout(() => float(x, 250, '金羊毛！才藝 +1', '#d98a00'), 350); } }
     const nx = g.guests.filter(x => x && x.st === 'pace').sort((a, b) => a.left - b.left)[0]; if (nx) select(nx.slot); ui();
   }
@@ -408,7 +418,7 @@ function shift(di) {
   /* 介面更新 */
   const SP = [[75, 66], [112, 51], [150, 36], [90, 92], [128, 77], [166, 61]]; // 船上六個位置
   function ui() {
-    Q('.goal b').textContent = `${yen(g.earn)} / ${yen(D.goal)}`; Q('.goal i').style.width = clamp(g.earn / D.goal * 100, 0, 100) + '%'; Q('.goal').classList.toggle('done', g.earn >= D.goal);
+    Q('.goal b').textContent = g.earn >= CAP ? `今天賺滿了！${yen(CAP)}` : `${yen(g.earn)} / ${yen(D.goal)}`; Q('.goal i').style.width = clamp(g.earn / D.goal * 100, 0, 100) + '%'; Q('.goal').classList.toggle('done', g.earn >= D.goal);
     Q('.sn').textContent = g.stock.length + '/12'; [...Q('.stock').children].forEach((d, i) => { const q = g.stock[i], k = q === undefined ? '' : q === 1 ? 'a' : 'b'; if (d.dataset.k !== k) { d.dataset.k = k; d.className = k ? 'f' : ''; d.innerHTML = k ? `<img class="${k === 'b' ? 'lq' : ''}" src="${A('f-ball')}" alt="">` : ''; } });
     const o = g.guests[g.sel], ts = [...g.tops];
     Q('.for').textContent = o ? `給${GUESTS[o.type].n}：${o.size} 顆` : '先點一位客人';
@@ -448,8 +458,8 @@ function shift(di) {
     if (g.t <= 0) { for (const o of g.guests) if (o) { if (o.st === 'pace') say(o, '啊，打烊了……'); o.hold = .6; leave(o, 0); } ui(); finish(); }
   }
   function finish() {
-    g.over = true; music(false); whistle(); screen.firstChild.append(el('<div class="closing">打烊！</div>')); const pass = g.earn >= D.goal, st = !pass ? 0 : g.earn >= D.goal * 1.55 ? 3 : g.earn >= D.goal * 1.22 ? 2 : 1; S.money += g.earn; S.talent = Math.min(100, S.talent + g.wool); if (pass) { S.day = Math.max(S.day, di + 1); S.stars[di] = Math.max(S.stars[di] || 0, st); } save();
-    setTimeout(() => { if (G !== g || !n.isConnected) return; pass ? sfx.bell() : sfx.fail(); const d = popup(el(`<div class="panel dlg"><img class="d-boss" src="${A('g-boss-' + (pass ? st > 1 ? 2 : 4 : 3))}" alt=""><h2>第 ${di + 1} 天　${pass ? '達標！' : '差一點點……'}</h2><div class="stars">${'★'.repeat(st)}${'☆'.repeat(3 - st)}</div><table><tr><td>今天賺到</td><td>${yen(g.earn)}（目標 ${yen(D.goal)}）</td></tr><tr><td>滿意的客人</td><td>${g.served} 位</td></tr><tr><td>氣走的客人</td><td>${g.lost} 位</td></tr><tr><td>完美章魚燒</td><td>${g.perfect}/${g.balls} 顆</td></tr><tr><td>最高連續</td><td>${g.best}</td></tr><tr><td>金羊毛</td><td>${g.wool} 顆（才藝 +${g.wool}）</td></tr></table><p>咩店長：${['「咩……沒關係，錢一樣會存起來，再來一次！」', '「不錯咩！離出道又近一步！」', '「咩哈哈，今天生意真好！」', '「咩咩咩！！妳是本店的招牌！」'][st]}</p><div class="row"><button class="btn sub" data-r>再玩一次</button><button class="btn" data-h>回街上</button></div></div>`)); $('[data-r]', d).onclick = () => shift(di); $('[data-h]', d).onclick = hub; if (pass) sparkle(640, 200, 26); }, 1900);
+    g.over = true; music(false); whistle(); screen.firstChild.append(el('<div class="closing">打烊！</div>')); const pass = g.earn >= D.goal, st = !pass ? 0 : g.earn >= D.goal * 1.35 ? 3 : g.earn >= D.goal * 1.2 ? 2 : 1; g.half = again(di); S.money += g.half ? Math.round(g.earn / 2) : g.earn; S.talent = Math.min(100, S.talent + g.wool); if (pass) { S.day = Math.max(S.day, di + 1); S.stars[di] = Math.max(S.stars[di] || 0, st); } save();
+    setTimeout(() => { if (G !== g || !n.isConnected) return; pass ? sfx.bell() : sfx.fail(); const d = popup(el(`<div class="panel dlg"><img class="d-boss" src="${A('g-boss-' + (pass ? st > 1 ? 2 : 4 : 3))}" alt=""><h2>第 ${di + 1} 天　${pass ? '達標！' : '差一點點……'}</h2><div class="stars">${'★'.repeat(st)}${'☆'.repeat(3 - st)}</div><table><tr><td>今天賺到</td><td>${yen(g.earn)}（目標 ${yen(D.goal)}）${g.earn >= CAP ? '賺滿！' : ''}</td></tr>${g.half ? `<tr><td>重玩拿一半</td><td>${yen(Math.round(g.earn / 2))}</td></tr>` : ''}<tr><td>滿意的客人</td><td>${g.served} 位</td></tr><tr><td>氣走的客人</td><td>${g.lost} 位</td></tr><tr><td>完美章魚燒</td><td>${g.perfect}/${g.balls} 顆</td></tr><tr><td>最高連續</td><td>${g.best}</td></tr><tr><td>金羊毛</td><td>${g.wool} 顆（才藝 +${g.wool}）</td></tr></table><p>咩店長：${['「咩……沒關係，錢一樣會存起來，再來一次！」', '「不錯咩！離出道又近一步！」', '「咩哈哈，今天生意真好！」', '「咩咩咩！！妳是本店的招牌！」'][st]}</p><div class="row"><button class="btn sub" data-r>再玩一次</button><button class="btn" data-h>回街上</button></div></div>`)); $('[data-r]', d).onclick = () => shift(di); $('[data-h]', d).onclick = hub; if (pass) sparkle(640, 200, 26); }, 1900);
   }
   function pause() {
     if (g.over) return; if (g.paused) { g.paused = false; closeModal(); return; } g.paused = true;
